@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Voice Controlled Pro Stopwatch</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: #050505;
+            color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 15px;
+            overflow: hidden;
+        }
+
+        .wrapper {
+            background-color: #111111;
+            border: 2px solid #222222;
+            padding: 25px;
+            border-radius: 20px;
+            text-align: center;
+            max-width: 450px;
+            width: 100%;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.5);
+        }
+
+        h1 {
+            color: #ffffff;
+            font-size: 20px;
+            letter-spacing: 2px;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+        }
+
+        .status-pill {
+            display: inline-block;
+            background-color: #ff3838;
+            color: #ffffff;
+            padding: 6px 14px;
+            border-radius: 50px;
+            font-size: 12px;
+            font-weight: bold;
+            margin-bottom: 25px;
+            letter-spacing: 0.5px;
+            transition: all 0.3s ease;
+        }
+
+        .status-active {
+            background-color: #2ed573;
+            box-shadow: 0 0 10px rgba(46, 213, 115, 0.4);
+        }
+
+        .stopwatch-container {
+            margin: 20px 0;
+        }
+
+        .stopwatch-display {
+            font-size: 72px;
+            font-weight: 700;
+            font-family: 'Courier New', Courier, monospace;
+            color: #00ff66;
+            text-shadow: 0 0 15px rgba(0, 255, 102, 0.3);
+            line-height: 1;
+        }
+
+        .btn-activate {
+            background: linear-gradient(135deg, #1e90ff, #0062cc);
+            color: white;
+            border: none;
+            padding: 16px 30px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 50px;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 15px;
+            box-shadow: 0 5px 15px rgba(30, 144, 255, 0.3);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .btn-activate:active {
+            transform: scale(0.98);
+        }
+
+        .btn-reset {
+            background-color: transparent;
+            color: #888888;
+            border: 1px solid #333333;
+            padding: 8px 20px;
+            font-size: 12px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 15px;
+            text-transform: uppercase;
+        }
+
+        .btn-reset:hover {
+            color: #ff4757;
+            border-color: #ff4757;
+        }
+
+        .sets-section {
+            margin-top: 30px;
+            text-align: left;
+            background-color: #161616;
+            border-radius: 12px;
+            padding: 15px;
+            border: 1px solid #222;
+        }
+
+        .sets-section h3 {
+            font-size: 14px;
+            color: #888888;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #222;
+            padding-bottom: 8px;
+        }
+
+        .lap-list {
+            list-style: none;
+        }
+
+        .lap-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid #222;
+            font-family: monospace;
+            font-size: 18px;
+            color: #e0e0e0;
+        }
+
+        .lap-item:last-child {
+            border-bottom: none;
+        }
+
+        .lap-item span:first-child {
+            color: #1e90ff;
+            font-weight: bold;
+        }
+
+        .guide-box {
+            font-size: 11px;
+            color: #555555;
+            margin-top: 15px;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+
+<div class="wrapper">
+    <h1>VOICE STOPWATCH</h1>
+    <div id="status" class="status-pill">TAP BELOW TO START</div>
+    
+    <div class="stopwatch-container">
+        <div class="stopwatch-display" id="display">00:00.00</div>
+    </div>
+
+    <button class="btn-activate" id="activateBtn" onclick="initApp()">Activate System</button>
+    <br>
+    <button class="btn-reset" onclick="resetStopwatch()">Manual Reset</button>
+
+    <div class="sets-section">
+        <h3>Sets Recorded (Max 5)</h3>
+        <ul class="lap-list" id="lapList">
+            </ul>
+    </div>
+
+    <div class="guide-box">
+        Commands: "Start", "Stat", "Sata" to Begin <br>
+        "Stop", "Stopp", "Top" to Record Set (Max 5)
+    </div>
+</div>
+
+<script>
+    let wakeLock = null;
+    let isRunning = false;
+    let startTime = 0;
+    let elapsedTime = 0;
+    let timerInterval;
+    let laps = [];
+
+    const display = document.getElementById('display');
+    const lapList = document.getElementById('lapList');
+    const statusDiv = document.getElementById('status');
+    const activateBtn = document.getElementById('activateBtn');
+
+    // 1. SCREEN WAKE LOCK (Screen On rakhne ke liye)
+    async function requestWakeLock() {
+        if ('wakeLock' in navigator) {
+            try {
+                wakeLock = await navigator.wakeLock.request('screen');
+                console.log("Wake Lock is active! Screen won't lock.");
+            } catch (err) {
+                console.error(`Wake Lock Error: ${err.message}`);
+            }
+        }
+    }
+
+    // App Initialize karne ka function (User interaction zaroori hai browser security ke liye)
+    async function initApp() {
+        await requestWakeLock();
+        startVoiceRecognition();
+        
+        activateBtn.style.display = 'none'; // Button ki zarurat ab nahi hai
+        statusDiv.innerHTML = "🎤 MIC ACTIVE: SAY 'START'";
+        statusDiv.classList.add('status-active');
+    }
+
+    // 2. HIGH QUALITY & FAST VOICE RECOGNITION
+    function startVoiceRecognition() {
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        
+        if (!SpeechRecognition) {
+            statusDiv.innerHTML = "❌ BROWSER NOT SUPPORTED";
+            statusDiv.style.backgroundColor = "#ff4757";
+            return;
+        }
+
+        const recognition = new SpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = false; // Sirf final output par dhyan dega taaki process fast ho
+        recognition.lang = 'en-IN'; // Indian English setting taaki hamara accent bina chillaye catch ho
+
+        recognition.onresult = (event) => {
+            const currentResultIndex = event.resultIndex;
+            const command = event.results[currentResultIndex][0].transcript.toLowerCase().trim();
+            
+            console.log("Heard:", command);
+
+            // Fuzzy Word Matching Logic (Fast Response)
+            if (command.includes("start") || command.includes("stat") || command.includes("sata") || command.includes("stard") || command.includes("taat")) {
+                startStopwatch();
+            } 
+            else if (command.includes("stop") || command.includes("stopp") || command.includes("top") || command.includes("sop") || command.includes("taap")) {
+                stopAndRecordSet();
+            }
+            else if (command.includes("reset") || command.includes("clear")) {
+                resetStopwatch();
+            }
+        };
+
+        // Mic loop break na ho, isliye auto-restart instantly trigger hoga
+        recognition.onend = () => {
+            recognition.start();
+        };
+
+        recognition.onerror = (event) => {
+            console.log("Speech Error:", event.error);
+        };
+
+        recognition.start();
+    }
+
+    // 3. STOPWATCH LOGIC
+    function startStopwatch() {
+        if (!isRunning) {
+            isRunning = true;
+            startTime = Date.now() - elapsedTime;
+            timerInterval = setInterval(updateDisplay, 10); // 10ms interval for fast miliseconds tracking
+            statusDiv.innerHTML = "⚡ RUNNING... SAY 'STOP'";
+            statusDiv.style.backgroundColor = "#2ed573";
+        }
+    }
+
+    function stopAndRecordSet() {
+        if (isRunning) {
+            clearInterval(timerInterval);
+            isRunning = false;
+            elapsedTime = Date.now() - startTime;
+            
+            const formattedTime = formatTime(elapsedTime);
+            
+            // 5 Sets Check
+            if (laps.length < 5) {
+                laps.push(formattedTime);
+                renderLaps();
+                statusDiv.innerHTML = `⏸️ SET ${laps.length} SAVED!`;
+                statusDiv.style.backgroundColor = "#ffa502";
+            }
+            
+            if (laps.length >= 5) {
+                statusDiv.innerHTML = "🚫 5 SETS COMPLETE! RESET NOW";
+                statusDiv.style.backgroundColor = "#ff4757";
+            }
+        }
+    }
+
+    function resetStopwatch() {
+        clearInterval(timerInterval);
+        isRunning = false;
+        elapsedTime = 0;
+        startTime = 0;
+        laps = [];
+        display.innerHTML = "00:00.00";
+        lapList.innerHTML = "";
+        statusDiv.innerHTML = "🎤 RESET DONE. SAY 'START'";
+        statusDiv.style.backgroundColor = "#2ed573";
+    }
+
+    function updateDisplay() {
+        elapsedTime = Date.now() - startTime;
+        display.innerHTML = formatTime(elapsedTime);
+    }
+
+    function formatTime(time) {
+        let date = new Date(time);
+        let minutes = date.getUTCMinutes().toString().padStart(2, '0');
+        let seconds = date.getUTCSeconds().toString().padStart(2, '0');
+        let milliseconds = Math.floor(date.getUTCMilliseconds() / 10).toString().padStart(2, '0');
+        return `${minutes}:${seconds}.${milliseconds}`;
+    }
+
+    function renderLaps() {
+        lapList.innerHTML = "";
+        laps.forEach((lap, index) => {
+            const li = document.createElement('li');
+            li.className = 'lap-item';
+            li.innerHTML = `<span>Set ${index + 1}</span> <span>${lap}</span>`;
+            lapList.appendChild(li);
+        });
+    }
+
+    // Phone lock screen release handler agar tab/app background me jaye
+    document.addEventListener('visibilitychange', async () => {
+        if (wakeLock !== null && document.visibilityState === 'visible') {
+            await requestWakeLock();
+        }
+    });
+</script>
+
+</body>
+</html>
